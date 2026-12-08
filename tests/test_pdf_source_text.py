@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pdf_source_text import inspect_pdf_source
 
 
-def pdf_bytes(text='Actual saved PDF text', field='Unit QC17', pages=1, encrypted=False, open_without_password=False):
+def pdf_bytes(text='Actual saved PDF text', field='Unit QC17', pages=1, encrypted=False, open_without_password=False, algorithm=None):
     writer = PdfWriter()
     for _ in range(pages):
         page = writer.add_blank_page(width=612, height=792)
@@ -32,9 +32,9 @@ def pdf_bytes(text='Actual saved PDF text', field='Unit QC17', pages=1, encrypte
                 NameObject('/Rect'): ArrayObject([NumberObject(x) for x in [50, 50, 300, 75]])})
             page[NameObject('/Annots')] = ArrayObject([writer._add_object(widget)])
     if open_without_password:
-        writer.encrypt(user_password='', owner_password='test-only-owner-password')
+        writer.encrypt(user_password='', owner_password='test-only-owner-password', **({'algorithm': algorithm} if algorithm else {}))
     elif encrypted:
-        writer.encrypt('test-only-password')
+        writer.encrypt('test-only-password', **({'algorithm': algorithm} if algorithm else {}))
     out = io.BytesIO(); writer.write(out)
     return out.getvalue()
 
@@ -88,6 +88,26 @@ class PdfTextTests(unittest.TestCase):
         r = inspect(pdf_bytes(text='', field='', open_without_password=True))
         self.assertEqual(r['state'], 'pdf_needs_ocr')
         self.assertEqual(r['document_text'], '')
+
+    def test_reads_adobe_style_aes_owner_protected_pdf(self):
+        for algorithm in ['AES-128', 'AES-256']:
+            with self.subTest(algorithm=algorithm):
+                b = pdf_bytes(open_without_password=True, algorithm=algorithm)
+                r = inspect(b)
+                self.assertEqual(r['state'], 'pdf_source_text_read')
+                self.assertIn('Actual saved PDF text', r['document_text'])
+                self.assertIn('Premises: Unit QC17', r['document_text'])
+                self.assertEqual(r['sha256'], hashlib.sha256(b).hexdigest())
+                self.assertTrue(r['complete'])
+
+    def test_aes_user_password_is_still_required(self):
+        with self.assertRaisesRegex(ValueError, 'Encrypted'):
+            inspect(pdf_bytes(encrypted=True, algorithm='AES-256'))
+
+    def test_aes_source_still_requires_exact_fingerprint(self):
+        b = pdf_bytes(open_without_password=True, algorithm='AES-256')
+        with self.assertRaisesRegex(ValueError, 'fingerprint'):
+            inspect_pdf_source(base64.b64encode(b).decode(), '0' * 64)
 
     def test_owner_protection_does_not_bypass_fingerprint(self):
         b = pdf_bytes(open_without_password=True)
