@@ -5,7 +5,7 @@ import hashlib
 import io
 from pypdf import PdfReader, PdfWriter
 
-VERSION = 'bound-pdf-text-2026-12-07-v3'
+VERSION = 'bound-pdf-text-2026-12-08-v4'
 
 
 def inspect_pdf_source(pdf_base64: str, expected_sha256: str, *, page_start: int = 1, page_limit: int | None = None, include_page_pdf: bool = False) -> dict:
