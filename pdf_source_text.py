@@ -6,7 +6,7 @@ import io
 import json
 from pypdf import PdfReader, PdfWriter
 
-VERSION = 'bound-pdf-text-2026-12-08-v5'
+VERSION = 'bound-pdf-text-2026-12-08-v6'
 
 
 def inspect_pdf_source(pdf_base64: str, expected_sha256: str, *, page_start: int = 1, page_limit: int | None = None, include_page_pdf: bool = False) -> dict:
@@ -74,7 +74,9 @@ def inspect_pdf_source(pdf_base64: str, expected_sha256: str, *, page_start: int
                 truncated = True
                 break
             total += len(combined)
-            visible = [c for c in combined if not c.isspace()]
+            ordinary_field_text = '\n'.join(f['value'] for f in fields if f.get('field_type') != 'signature')
+            readable_content = text + ordinary_field_text
+            visible = [c for c in readable_content if not c.isspace()]
             private_glyphs = sum(0xE000 <= ord(c) <= 0xF8FF or 0xF0000 <= ord(c) <= 0x10FFFF for c in visible)
             needs_ocr = not visible or private_glyphs > max(3, len(visible) * .1)
             pages.append({'page': number, 'text': text, 'filled_fields': fields,

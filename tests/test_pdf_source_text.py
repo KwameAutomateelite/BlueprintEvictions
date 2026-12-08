@@ -137,6 +137,24 @@ class PdfTextTests(unittest.TestCase):
         self.assertEqual(r['sha256'], hashlib.sha256(b).hexdigest())
         self.assertTrue(r['complete'])
 
+    def test_signature_metadata_does_not_replace_scanned_page_ocr(self):
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=612, height=792)
+        signature = DictionaryObject({NameObject('/Type'): NameObject('/Sig'),
+            NameObject('/Name'): TextStringObject('Existing signer'),
+            NameObject('/Contents'): ByteStringObject(b'signature-container')})
+        widget = DictionaryObject({NameObject('/Subtype'): NameObject('/Widget'),
+            NameObject('/FT'): NameObject('/Sig'), NameObject('/T'): TextStringObject('SignatureOnly'),
+            NameObject('/V'): writer._add_object(signature),
+            NameObject('/Rect'): ArrayObject([NumberObject(x) for x in [20, 20, 40, 40]])})
+        page[NameObject('/Annots')] = ArrayObject([writer._add_object(widget)])
+        out = io.BytesIO(); writer.write(out)
+        r = inspect(out.getvalue())
+        self.assertEqual(r['state'], 'pdf_needs_ocr')
+        self.assertEqual(r['document_text'], '')
+        self.assertTrue(r['pages'][0]['needs_ocr'])
+        self.assertEqual(r['pages'][0]['filled_fields'][0]['signature_metadata']['Name'], 'Existing signer')
+
     def test_owner_protection_does_not_bypass_fingerprint(self):
         b = pdf_bytes(open_without_password=True)
         with self.assertRaisesRegex(ValueError, 'fingerprint'):
