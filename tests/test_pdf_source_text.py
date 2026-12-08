@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pdf_source_text import inspect_pdf_source
 
 
-def pdf_bytes(text='Actual saved PDF text', field='Unit QC17', pages=1, encrypted=False):
+def pdf_bytes(text='Actual saved PDF text', field='Unit QC17', pages=1, encrypted=False, open_without_password=False):
     writer = PdfWriter()
     for _ in range(pages):
         page = writer.add_blank_page(width=612, height=792)
@@ -31,7 +31,9 @@ def pdf_bytes(text='Actual saved PDF text', field='Unit QC17', pages=1, encrypte
                 NameObject('/T'): TextStringObject('Premises'), NameObject('/V'): TextStringObject(field),
                 NameObject('/Rect'): ArrayObject([NumberObject(x) for x in [50, 50, 300, 75]])})
             page[NameObject('/Annots')] = ArrayObject([writer._add_object(widget)])
-    if encrypted:
+    if open_without_password:
+        writer.encrypt(user_password='', owner_password='test-only-owner-password')
+    elif encrypted:
         writer.encrypt('test-only-password')
     out = io.BytesIO(); writer.write(out)
     return out.getvalue()
@@ -72,6 +74,25 @@ class PdfTextTests(unittest.TestCase):
 
     def test_rejects_encrypted_pdf(self):
         with self.assertRaisesRegex(ValueError, 'Encrypted'): inspect(pdf_bytes(encrypted=True))
+
+    def test_reads_owner_protected_pdf_that_opens_without_password(self):
+        b = pdf_bytes(open_without_password=True)
+        r = inspect(b)
+        self.assertEqual(r['state'], 'pdf_source_text_read')
+        self.assertIn('Actual saved PDF text', r['document_text'])
+        self.assertIn('Premises: Unit QC17', r['document_text'])
+        self.assertEqual(r['sha256'], hashlib.sha256(b).hexdigest())
+        self.assertTrue(r['complete'])
+
+    def test_owner_protected_scan_still_needs_ocr(self):
+        r = inspect(pdf_bytes(text='', field='', open_without_password=True))
+        self.assertEqual(r['state'], 'pdf_needs_ocr')
+        self.assertEqual(r['document_text'], '')
+
+    def test_owner_protection_does_not_bypass_fingerprint(self):
+        b = pdf_bytes(open_without_password=True)
+        with self.assertRaisesRegex(ValueError, 'fingerprint'):
+            inspect_pdf_source(base64.b64encode(b).decode(), '0' * 64)
 
     def test_rejects_oversized_page_count(self):
         with self.assertRaisesRegex(ValueError, 'page count'): inspect(pdf_bytes(pages=201))
@@ -134,6 +155,19 @@ class PdfRouteTests(unittest.TestCase):
         with patch.dict(os.environ, {'SIGNATURE_STORAGE_BRIDGE_SECRET': 'test-only-secret'}):
             r = self.client.post('/inspect-source-pdf', json={'pdf_base64':base64.b64encode(pdf_bytes()).decode(),'expected_sha256':'0'*64}, headers={'X-Maddy-Signature-Key':'test-only-secret'})
         self.assertEqual(r.status_code,422)
+
+    def test_health_reports_actual_source_reader_version(self):
+        from pdf_source_text import VERSION
+        self.assertEqual(self.client.get('/health').json()['pdf_source_text_version'], VERSION)
+
+    def test_owner_protected_pdf_uses_authenticated_read_path(self):
+        b = pdf_bytes(open_without_password=True)
+        payload = {'pdf_base64': base64.b64encode(b).decode(), 'expected_sha256': hashlib.sha256(b).hexdigest()}
+        with patch.dict(os.environ, {'SIGNATURE_STORAGE_BRIDGE_SECRET': 'test-only-secret'}):
+            self.assertEqual(self.client.post('/inspect-source-pdf', json=payload).status_code, 401)
+            r = self.client.post('/inspect-source-pdf', json=payload, headers={'X-Maddy-Signature-Key': 'test-only-secret'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['sha256'], payload['expected_sha256'])
 
 
 if __name__ == '__main__': unittest.main()

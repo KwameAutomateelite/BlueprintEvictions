@@ -5,7 +5,7 @@ import hashlib
 import io
 from pypdf import PdfReader, PdfWriter
 
-VERSION = 'bound-pdf-text-2026-11-17-v2'
+VERSION = 'bound-pdf-text-2026-12-07-v3'
 
 
 def inspect_pdf_source(pdf_base64: str, expected_sha256: str, *, page_start: int = 1, page_limit: int | None = None, include_page_pdf: bool = False) -> dict:
@@ -26,7 +26,10 @@ def inspect_pdf_source(pdf_base64: str, expected_sha256: str, *, page_start: int
         raise ValueError('PDF bytes differ from the saved source fingerprint')
     try:
         reader = PdfReader(io.BytesIO(source), strict=False)
-        if reader.is_encrypted:
+        # Some standard forms set an owner password but require no password to
+        # open. Read those exactly as a normal viewer does; never guess a user
+        # password or replace/rewrite the original evidence bytes.
+        if reader.is_encrypted and not reader.decrypt(''):
             raise ValueError('Encrypted PDF requires a separately authorized readable copy')
         count = len(reader.pages)
         if not 0 < count <= (200 if page_limit is None else 2000):
