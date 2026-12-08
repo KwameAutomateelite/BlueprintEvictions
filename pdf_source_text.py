@@ -3,9 +3,10 @@ import base64
 import binascii
 import hashlib
 import io
+import json
 from pypdf import PdfReader, PdfWriter
 
-VERSION = 'bound-pdf-text-2026-12-08-v4'
+VERSION = 'bound-pdf-text-2026-12-08-v5'
 
 
 def inspect_pdf_source(pdf_base64: str, expected_sha256: str, *, page_start: int = 1, page_limit: int | None = None, include_page_pdf: bool = False) -> dict:
@@ -53,6 +54,19 @@ def inspect_pdf_source(pdf_base64: str, expected_sha256: str, *, page_start: int
                 if value is None:
                     value = parent.get('/V')
                 if name and value is not None and str(value).strip():
+                    resolved = value.get_object() if hasattr(value, 'get_object') else value
+                    field_type = widget.get('/FT') or parent.get('/FT')
+                    if str(field_type) == '/Sig' or (isinstance(resolved, dict) and str(resolved.get('/Type')) == '/Sig'):
+                        metadata = {
+                            key[1:]: str(resolved[key])
+                            for key in ('/Name', '/M', '/Reason', '/Location')
+                            if isinstance(resolved, dict) and isinstance(resolved.get(key), str)
+                        }
+                        fields.append({'name': str(name), 'field_type': 'signature',
+                                       'value': 'Digital signature metadata (validity not assessed): ' + json.dumps(metadata, ensure_ascii=False),
+                                       'signature_metadata': metadata,
+                                       'signature_validation': 'not_performed'})
+                        continue
                     fields.append({'name': str(name), 'value': str(value)})
             field_text = '\n'.join(f"{f['name']}: {f['value']}" for f in fields)
             combined = text + ('\nFilled PDF fields:\n' + field_text if field_text else '')
