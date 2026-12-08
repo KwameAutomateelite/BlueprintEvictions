@@ -558,11 +558,12 @@ def merge_attachment_pdfs(notice_pdf_path: str, attachment_filenames: List[str])
 
 @app.get("/health")
 async def health():
+    from pdf_source_text import VERSION as PDF_SOURCE_TEXT_VERSION
     from residential_notice import TEMPLATE_VERSION
     from residential_pdf import PDF_TEMPLATE_VERSION
     from residential_pdf_flow import RENDERER_VERSION
     from retainer_draft import VERIFICATION_VERSION, APPEARANCE_VERSION, COUNTY_VERSION, PREPARATION_VERSION, SIGNING_FIELDS_VERSION
-    return {"status": "ok", "service": "dropbox-sign-service", "signature_callback_protocol_version": "all-authenticated-events-2026-11-17-v1", "pdf_source_text_version": "bound-pdf-text-2026-11-17-v1", "residential_template_version": TEMPLATE_VERSION, "residential_signer_required": True, "residential_pdf_template_version": PDF_TEMPLATE_VERSION, "residential_saved_word_pdf": True, "residential_rent_pagination": RENDERER_VERSION, "retainer_verification_version": VERIFICATION_VERSION, "retainer_appearance_version": APPEARANCE_VERSION, "retainer_county_version": COUNTY_VERSION, "retainer_preparation_version": PREPARATION_VERSION, "retainer_signing_fields_version": SIGNING_FIELDS_VERSION}
+    return {"status": "ok", "service": "dropbox-sign-service", "signature_callback_protocol_version": "all-authenticated-events-2026-11-17-v1", "pdf_source_text_version": PDF_SOURCE_TEXT_VERSION, "residential_template_version": TEMPLATE_VERSION, "residential_signer_required": True, "residential_pdf_template_version": PDF_TEMPLATE_VERSION, "residential_saved_word_pdf": True, "residential_rent_pagination": RENDERER_VERSION, "retainer_verification_version": VERIFICATION_VERSION, "retainer_appearance_version": APPEARANCE_VERSION, "retainer_county_version": COUNTY_VERSION, "retainer_preparation_version": PREPARATION_VERSION, "retainer_signing_fields_version": SIGNING_FIELDS_VERSION}
 
 
 @app.get("/debug-template")
