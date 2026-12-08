@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 from pypdf import PdfWriter
 from pypdf.generic import (NameObject, DictionaryObject, TextStringObject,
-                           ArrayObject, NumberObject, DecodedStreamObject)
+                           ArrayObject, NumberObject, DecodedStreamObject, ByteStringObject)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pdf_source_text import inspect_pdf_source
 
@@ -108,6 +108,34 @@ class PdfTextTests(unittest.TestCase):
         b = pdf_bytes(open_without_password=True, algorithm='AES-256')
         with self.assertRaisesRegex(ValueError, 'fingerprint'):
             inspect_pdf_source(base64.b64encode(b).decode(), '0' * 64)
+
+    def test_signature_container_is_metadata_not_document_text(self):
+        from pypdf import PdfReader
+        writer = PdfWriter()
+        writer.clone_document_from_reader(PdfReader(io.BytesIO(pdf_bytes())))
+        page = writer.pages[0]
+        signature = DictionaryObject({NameObject('/Type'): NameObject('/Sig'),
+            NameObject('/Name'): TextStringObject('Existing signer'),
+            NameObject('/M'): TextStringObject('D:20261201120000Z'),
+            NameObject('/Reason'): TextStringObject('Document approval'),
+            NameObject('/Contents'): ByteStringObject(b'CRYPTOGRAPHIC-CONTAINER-' * 12000)})
+        widget = DictionaryObject({NameObject('/Subtype'): NameObject('/Widget'),
+            NameObject('/FT'): NameObject('/Sig'), NameObject('/T'): TextStringObject('Signature1'),
+            NameObject('/V'): writer._add_object(signature),
+            NameObject('/Rect'): ArrayObject([NumberObject(x) for x in [20, 20, 40, 40]])})
+        page['/Annots'].append(writer._add_object(widget))
+        out = io.BytesIO(); writer.write(out); b = out.getvalue()
+        r = inspect(b)
+        self.assertIn('Actual saved PDF text', r['document_text'])
+        self.assertIn('Premises: Unit QC17', r['document_text'])
+        self.assertIn('Existing signer', r['document_text'])
+        self.assertNotIn('CRYPTOGRAPHIC-CONTAINER', r['document_text'])
+        self.assertLess(len(r['document_text']), 2000)
+        field = next(f for f in r['pages'][0]['filled_fields'] if f['name'] == 'Signature1')
+        self.assertEqual(field['signature_validation'], 'not_performed')
+        self.assertEqual(field['signature_metadata']['M'], 'D:20261201120000Z')
+        self.assertEqual(r['sha256'], hashlib.sha256(b).hexdigest())
+        self.assertTrue(r['complete'])
 
     def test_owner_protection_does_not_bypass_fingerprint(self):
         b = pdf_bytes(open_without_password=True)
